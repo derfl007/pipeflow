@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pipeflow
+Comment=Monitor CI pipelines from GitHub, GitLab, and Forgejo
+Exec=/var/home/fodu/projects/pipeline-viewer/node_modules/electron/dist/electron /var/home/fodu/projects/pipeline-viewer
+TryExec=/var/home/fodu/projects/pipeline-viewer/node_modules/electron/dist/electron
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Development;
