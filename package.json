@@ -1,1 +1,24 @@
-{"name":"pipeflow","version":"1.0.0","private":true,"description":"A desktop observatory for CI pipelines","main":"electron.cjs","scripts":{"start":"electron .","dev":"node server.cjs","check":"node --check server.cjs && node --check electron.cjs && node --check public/app.js"},"devDependencies":{"electron":"^35.0.0"},"allowScripts":{"electron@35.7.5":true},"dependencies":{"three":"^0.187.0"}}
+{
+  "name": "pipeflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A desktop observatory for CI pipelines",
+  "main": "electron.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "node server.cjs",
+    "check": "node --check server.cjs && node --check electron.cjs && node --check public/app.js",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "electron-winstaller@5.4.0": false
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

@@ -1,0 +1,20 @@
+appId: com.github.derfl007.pipeflow
+productName: Pipeflow
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+files:
+  - electron.cjs
+  - server.cjs
+  - public/**/*
+  - assets/**/*.glb
+
+linux:
+  target: AppImage
+  category: Development
+win:
+  target: nsis
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  identity: '-'
+  hardenedRuntime: false

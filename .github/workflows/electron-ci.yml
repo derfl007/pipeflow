@@ -1,0 +1,55 @@
+name: Electron CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to package
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            args: --linux --x64
+            extension: AppImage
+          - platform: windows
+            runner: windows-latest
+            args: --win --x64
+            extension: exe
+          - platform: macos
+            runner: macos-latest
+            args: --mac --universal
+            extension: dmg
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run package -- ${{ matrix.args }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pipeflow-${{ matrix.platform }}
+          path: dist/*.${{ matrix.extension }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

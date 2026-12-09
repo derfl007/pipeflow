@@ -1,0 +1,77 @@
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          target-branch: main
+          skip-github-pull-request: true
+
+      # Draft releases defer tag creation until publication.
+      - name: Tag the draft release
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1 ||
+            gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$RELEASE_SHA"
+
+      - name: Update the release PR
+        if: steps.release.outputs.release_created != 'true'
+        uses: googleapis/release-please-action@v4
+        with:
+          target-branch: main
+          skip-github-release: true
+
+  installers:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    # Tags created with GITHUB_TOKEN don't trigger a separate workflow run.
+    uses: ./.github/workflows/electron-ci.yml
+    with:
+      ref: refs/tags/${{ needs.release.outputs.tag }}
+
+  publish:
+    needs: [release, installers]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: pipeflow-*
+          path: release-assets
+          merge-multiple: true
+      - name: Upload installers and publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          gh release upload "$TAG" release-assets/* --clobber
+          gh release edit "$TAG" --draft=false
