@@ -1,7 +1,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = __dirname, dataDir = process.env.PIPEFLOW_DATA || path.join(root,'.pipeflow');
 const file = () => path.join(dataDir,'settings.json');
-const defaults = { accounts: [], appearance: { accent:'#c2ff61', flow:'#c7ff70', speed:1, motion:true }, interval:60 };
+const defaults = { accounts: [], appearance: { accent:'#487f7a', flow:'#acd687', speed:1, motion:true }, interval:60 };
 let state; try { state = {...defaults,...JSON.parse(fs.readFileSync(file(),'utf8'))}; } catch { state = structuredClone(defaults); }
 state.accounts = state.accounts.map(({project, ...account}) => ({
  ...account, projects: account.projects ?? (project ? [project] : [])
@@ -114,6 +114,13 @@ async function jobsWithHistory(account, id) {
 
 function estimate(rows){for(const r of rows){if(r.status!=='running'&&r.status!=='pending')continue; const durations=branch=>rows.filter(x=>x.project===r.project && x.accountId===r.accountId && x.branch===branch && ['success','failed'].includes(x.status) && x.created && x.updated).map(x=>(Date.parse(x.updated)-Date.parse(x.created))/1000).filter(x=>x>0&&x<86400).sort((a,b)=>a-b); let history=durations(r.branch), basis='branch history'; if(!history.length && r.defaultBranch){history=durations(r.defaultBranch);basis='default branch history';} if(history.length){r.estimateSeconds=history[Math.floor(history.length/2)];r.estimateBasis=basis;}}return rows;}
 
+const vendorModules=new Map([
+ ['/vendor/three.module.js','build/three.module.js'],
+ ['/vendor/three.core.js','build/three.core.js'],
+ ['/vendor/loaders/GLTFLoader.js','examples/jsm/loaders/GLTFLoader.js'],
+ ['/vendor/utils/BufferGeometryUtils.js','examples/jsm/utils/BufferGeometryUtils.js'],
+ ['/vendor/utils/SkeletonUtils.js','examples/jsm/utils/SkeletonUtils.js'],
+]);
 function start(port=process.env.PORT||3000,cb){return http.createServer(async(req,res)=>{try {
  const u=new URL(req.url,'http://localhost'), origin=req.headers.origin;
  if(origin && origin!==`http://${req.headers.host}`)return json(res,403,{error:'Origin not allowed'});
@@ -149,6 +156,26 @@ function start(port=process.env.PORT||3000,cb){return http.createServer(async(re
   cache.clear();
   return json(res,200,safe());
  }
- if(req.method==='GET' && /^\/vendor\/three\.(module|core)\.js$/.test(u.pathname)){res.writeHead(200,{'Content-Type':'text/javascript'});return fs.createReadStream(path.join(root,'node_modules','three','build',path.basename(u.pathname))).pipe(res);} if(req.method==='GET'){let name=u.pathname==='/'?'index.html':u.pathname.slice(1); if(!/^[a-zA-Z0-9._-]+$/.test(name))return json(res,404,{}); const target=path.join(root,'public',name); if(!fs.existsSync(target))return json(res,404,{}); res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self'"});return fs.createReadStream(target).pipe(res); } json(res,404,{});
+ if(req.method==='GET'){
+  const vendor=vendorModules.get(u.pathname);
+  const asset=/^\/assets\/machines\/(build|test|security|package|publish|deploy|generic)\.glb$/.exec(u.pathname)?.[1];
+  const parkKit=u.pathname==='/assets/park/park-kit.glb';
+  if(vendor || asset || parkKit){
+   const target=asset ? path.join(root,'assets','machines',asset,asset+'.glb') :
+     parkKit ? path.join(root,'assets','park','park-kit.glb') : path.join(root,'node_modules','three',vendor);
+   if(!fs.existsSync(target))return json(res,404,{});
+   res.writeHead(200,{'Content-Type':asset||parkKit?'model/gltf-binary':'text/javascript'});
+   return fs.createReadStream(target).pipe(res);
+  }
+  const name=u.pathname==='/'?'index.html':u.pathname.slice(1);
+  if(!/^[a-zA-Z0-9._-]+$/.test(name))return json(res,404,{});
+  const target=path.join(root,'public',name);
+  if(!fs.existsSync(target))return json(res,404,{});
+  res.writeHead(200,{
+   'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript',
+   'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self' 'sha256-y0joblgLTLFGhbj/xXhGS1SyGmxly/oZpyENyx9LBXI='"
+  });
+  return fs.createReadStream(target).pipe(res);
+ } json(res,404,{});
  }catch(e){json(res,400,{error:e.message});}}).listen(port,'127.0.0.1',cb);}
 if(require.main===module)start(undefined,()=>console.log('Pipeflow running at http://127.0.0.1:3000')); module.exports={start};

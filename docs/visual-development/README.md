@@ -10,6 +10,7 @@ The supplied screenshot shows machines represented by icons on pedestals, promin
 - `phases.md`: ordered execution prompts and deliverables.
 - `visual-development-plan.md`: Phase 1 repository findings, live baseline comparison and proposed delivery plan.
 - `art-direction.md`: proposed visual direction, subject to approval.
+- `style-guide.md`: candidate palette, geometry, composition, and state conventions used in the connected preview.
 - `architecture.md`: proposed Blender asset contract and runtime integration.
 - `blender-asset-guide.md`: quick start for manually modeling compatible machines.
 - `visual-validation.md`: rendering, fixtures and acceptance protocol.

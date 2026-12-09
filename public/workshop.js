@@ -25,17 +25,16 @@ function kit(parent) {
  };
 }
 const stateText = {pending:'Standby', running:'Running', success:'Complete', failed:'Failed', stopped:'Stopped'};
-const stateInk = {pending:'#c5d3d5', running:'#ffcc70', success:'#97ecc2', failed:'#ffa18e', stopped:'#d0bfd9'};
+export const stateInk = {pending:'#c5d3d5', running:'#ffcc70', success:'#97ecc2', failed:'#ffa18e', stopped:'#d0bfd9'};
 
-export function instrument(job, root) {
- const {box}=kit(root);
- box(2.42,1.08,.17,navy,0,.49,.91);
+export function instrument(job, root, opening) {
+ if(!opening)kit(root).box(2.42,1.08,.17,navy,0,.49,.91);
  const canvas=document.createElement('canvas');
  canvas.width=768;canvas.height=320;
  const ctx=canvas.getContext('2d'), texture=new T.CanvasTexture(canvas);
  texture.colorSpace=T.SRGBColorSpace;
- const face=new T.Mesh(new T.PlaneGeometry(2.31,.96),new T.MeshBasicMaterial({map:texture}));
- face.position.set(0,.49,1.001);root.add(face);
+ const face=new T.Mesh(new T.PlaneGeometry(...(opening || [2.31,.96])),new T.MeshBasicMaterial({map:texture}));
+ face.position.set(0,opening?0:.49,opening ? .004 : 1.001);root.add(face);
  let last='';
  return (remaining,progress)=>{
   const clock=remaining===null?'Timing unknown':remaining<=0?'Over estimate':
@@ -118,81 +117,4 @@ export function station(job,root){
  const wheel=cyl(.65,.65,.24,brass,0,deck+.40,0,8);
  for(let i=0;i<4;i++){const blade=kit(wheel).box(.34,.18,.16,navy,0,.21,0);blade.rotation.y=i*Math.PI/2;blade.position.x=.36*Math.cos(blade.rotation.y);blade.position.z=-.36*Math.sin(blade.rotation.y)}
  return (t,progress)=>{wheel.rotation.y=running?t*1.6:done?Math.PI/4:0;wheel.position.y=deck+.40+.14*progress};
-}
-
-export function harbour(root,width,depth){
- const {box,cyl,ball}=kit(root);
- box(width,1.2,depth,0xbc895f,0,-1.92,0);
- box(width+.16,.32,depth+.16,0x91bd79,0,-1.16,0);
- const shore=-depth/2+1;
- for(let i=0;i<Math.floor(width/3);i++){
-  const x=-width/2+1.4+i*3;
-  const h=1.5+.7*Math.sin(i*3);
-  cyl(.13,.19,.6,0x825c43,x,-.7,shore,8);
-  cyl(0,.82,h,0x318e78,x,-.40+h/2,shore,7);
-  cyl(0,.62,h*.85,0x68b997,x,-.4+h*.9,shore,7);
- }
- const x=width/2-2,z=depth/2-2;
- cyl(.85,1.15,.42,navy,x,-.79,z);
- for(let i=0;i<4;i++)cyl(.68-i*.07,.75-i*.07,.69,i%2?red:ivory,x,-.235+i*.69,z);
- cyl(.73,.73,.15,navy,x,2.25,z);
- cyl(.43,.43,.64,brass,x,2.645,z);
- cyl(.02,.77,.48,red,x,3.205,z);
- for(let i=0;i<54;i++){
-  const xx=Math.sin(i*76.3)*(width/2+15),zz=Math.cos(i*13.9)*(depth/2+11);
-  if(Math.abs(xx)<width/2+1&&Math.abs(zz)<depth/2+1)continue;
-  ball(.55,0x99dbd6,xx,-2.61,zz).scale.set(2,.055,.38);
- }
-}
-
-export function pipelineDock(run,root){
- const {box,cyl,ball}=kit(root);
- const ink=stateInk[run.status]||stateInk.stopped;
- // A short pipe and its two terminal tanks share a single labelled plinth.
- box(6.6,.64,3.2,navy,0,-.55,0);
- box(6.8,.12,3.32,brass,0,-.17,0);
- for(const x of [-2,2]){
-  cyl(.53,.65,.22,navy,x,0,-.3);
-  cyl(.49,.54,1.0,0x498c8c,x,.57,-.3);
-  cyl(.56,.56,.14,ivory,x,1.14,-.3);
- }
- cyl(.26,.26,4,0x387478,0,.62,-.3).rotation.z=Math.PI/2;
- for(const x of [-1.4,1.4])cyl(.32,.32,.13,brass,x,.62,-.3).rotation.z=Math.PI/2;
- const light=ball(.32,ink,2,1.39,-.3);
- dockSign(root,run.name,run.review||run.branch||'Unknown branch',(stateText[run.status]||'Stopped')+'   ·   #'+run.id,ink);
- return t=>{light.material.emissive.set(ink);light.material.emissiveIntensity=.22+.2*Math.sin(t*3)};
-}
-
-function dockSign(root,title,subtitle,detail,ink){
- const canvas=document.createElement('canvas');
- canvas.width=896;canvas.height=284;
- const ctx=canvas.getContext('2d');
- ctx.fillStyle='#192e36';ctx.fillRect(0,0,896,284);
- ctx.fillStyle='#fff4d8';ctx.font='bold 64px system-ui';ctx.fillText(title,24,76,848);
- ctx.fillStyle='#e2f5e8';ctx.font='600 55px system-ui';ctx.fillText(subtitle,24,161,848);
- ctx.fillStyle=ink;ctx.font='600 43px system-ui';ctx.fillText(detail,24,245,848);
- const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
- const face=new T.Mesh(new T.PlaneGeometry(6.2,1.97),new T.MeshBasicMaterial({map}));
- face.position.set(0,.73,1.22);face.rotation.x=-.58;root.add(face);
-}
-
-export function repositoryIsland(repo,root,index){
- const {box,cyl}=kit(root);
- const shore=cyl(4.5,3.55,1.65,0xac805e,0,-1.82,0,10);
- shore.scale.z=.75;
- const beach=cyl(4.12,4.52,.38,0xe6c28a,0,-.82,0,10);
- beach.scale.z=.75;
- const turf=cyl(3.9,4.13,.32,0x90b878,0,-.48,0,10);
- turf.scale.z=.75;
- for(const x of [-2.7,-1.9]){
-  cyl(.14,.16,.85,0x876349,x,.08,-.9,7);
-  cyl(0,.65,1.65,0x358773,x,1.1,-.9,7);
- }
- const roof=[0xb45541,0x387d90,0x956b97][index%3];
- box(2.4,1.32,1.55,ivory,.92,.34,-1.05);
- const ridge=cyl(1.13,1.13,2.7,roof,.92,1.04,-1.05,3);
- ridge.rotation.z=Math.PI/2;ridge.rotation.x=Math.PI/2;
- box(.53,.87,.09,navy,.92,.12,-.24);
- box(6.55,.18,2,navy,0,-.23,1.28);
- dockSign(root,repo.name,repo.provider,repo.count+' pipeline'+(repo.count===1?'':'s'),'#b9e8a4');
 }

@@ -1,24 +1,32 @@
 import * as THREE from '/vendor/three.module.js';
-import {station,harbour,instrument,role,pipelineDock,repositoryIsland} from './workshop.js';
+import {station,instrument,role} from './workshop.js';
+import {pipelineDock,repositoryIsland} from './park-overviews.js';
+import {addPipe,advanceLiquid,bufferTank,junction,tankPort,terminal} from './pneumatic-kit.js';
+import {machineVariant} from './machine-catalog.js';
+import {loadMachineModel,mountMachine,instanceStaticParts,disposeScenePart} from './machine-models.js';
+import {makePark,meadowSky} from './park-scene.js';
 const container=document.getElementById('scene'), tip=document.getElementById('scene-tooltip');
-let renderer, scene, camera, group, targets=[], liquids=[], bubbles=[], machines=[], data={jobs:[],appearance:{}}, theta=.5, phi=1.02, distance=24, drag=false, lastX=0,lastY=0;
+let renderer, scene, camera, group, targets=[], machines=[], data={jobs:[],appearance:{}}, theta=.5, phi=1.02, distance=24, drag=false, lastX=0,lastY=0;
 try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){container.textContent='3D rendering is unavailable on this device.';throw e}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));renderer.setClearColor(0x000000,0);container.appendChild(renderer.domElement);
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-scene=new THREE.Scene();scene.background=new THREE.Color(0xbde9e2);scene.fog=new THREE.FogExp2(0xbde9e2,.011);camera=new THREE.PerspectiveCamera(42,1,.1,200);scene.add(new THREE.HemisphereLight(0xffe6c6,0x5c6881,2.1));const sun=new THREE.DirectionalLight(0xfff3d9,2.4);sun.position.set(-21,32,14);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-48,right:48,top:35,bottom:-35,far:100});sun.shadow.normalBias=.035;sun.shadow.camera.updateProjectionMatrix();scene.add(sun);
-const floor=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({color:0x55afba,roughness:1}));floor.receiveShadow=true;floor.rotation.x=-Math.PI/2;floor.position.y=-2.62;scene.add(floor);
-function resize(){let w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}new ResizeObserver(resize).observe(container);resize();
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
+const parkFog=new THREE.Fog(meadowSky,38,148);
+scene=new THREE.Scene();scene.background=new THREE.Color(meadowSky);scene.fog=parkFog;camera=new THREE.PerspectiveCamera(42,1,.1,260);scene.add(new THREE.HemisphereLight(0xffe6c6,0x5c6881,2.1));const sun=new THREE.DirectionalLight(0xfff3d9,2.4);sun.position.set(-21,32,14);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-48,right:48,top:35,bottom:-35,far:100});sun.shadow.normalBias=.035;sun.shadow.camera.updateProjectionMatrix();scene.add(sun);
+let park, parkKey, redraw=true, lastClockSecond;
+function resize(){let w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();redraw=true}new ResizeObserver(resize).observe(container);resize();
 const cameraView=document.querySelector('#camera-view'), prev=document.querySelector('#prev-job'), next=document.querySelector('#next-job');
 const aim=new THREE.Vector3(0,2,0), stations=new Map();
 let focused='', overviewDistance=30, pipelineKey='', orderedJobs=[];
+const pendingModels=new Set(), visibleModels=new Set(), authoredJobs=new Set();
 function cameraPosition(){
  camera.position.set(distance*Math.sin(phi)*Math.sin(theta),distance*Math.cos(phi),distance*Math.sin(phi)*Math.cos(theta)).add(aim);
  camera.lookAt(aim);
 }
 function frameStation(){
+ redraw=true;
  if(focused && stations.has(focused)){
   const job=orderedJobs.find(job=>job.id===focused);
-  const launching=job.status==='running' && role(job)==='launch';
+  const launching=job.status==='running' && !authoredJobs.has(job.id) && role(job)==='launch';
   aim.copy(stations.get(focused)).y=launching?2.8:1.55;
   theta=.24;phi=1.03;distance=launching?11:7.8;
  }else{
@@ -50,45 +58,49 @@ fullscreen.onclick=async()=>{
 document.addEventListener('fullscreenchange',()=>{
  fullscreen.textContent=document.fullscreenElement===wrap?'⛶  Exit full screen':'⛶  Full screen';
 });
-function label(text,sub){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=160;const c=canvas.getContext('2d');c.fillStyle='#fff9dc';c.strokeStyle='#425440';c.lineWidth=7;c.textAlign='center';c.font='bold 34px sans-serif';c.strokeText(String(text).slice(0,24),256,54);c.fillText(String(text).slice(0,24),256,54);c.font='bold 23px sans-serif';c.strokeText(String(sub).slice(0,33),256,91);c.fillText(String(sub).slice(0,33),256,91);const t=new THREE.CanvasTexture(canvas),sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthWrite:false}));sprite.scale.set(4,1.25,1);return sprite}
-// Keep straight runs rigid and round only the corners. The open span between
-// the two unions serves as a sight glass in the enamel pipe jacket.
-function pipe(points, color, active) {
- const curve = new THREE.CurvePath();
- let start = points[0];
- for (let i = 1; i < points.length - 1; i++) {
-  const corner = points[i];
-  const trim = Math.min(.72, corner.distanceTo(points[i-1])*.4, corner.distanceTo(points[i+1])*.4);
-  const approach = corner.clone().addScaledVector(points[i-1].clone().sub(corner).normalize(), trim);
-  const exit = corner.clone().addScaledVector(points[i+1].clone().sub(corner).normalize(), trim);
-  curve.add(new THREE.LineCurve3(start, approach));
-  curve.add(new THREE.QuadraticBezierCurve3(approach, corner, exit));
-  start = exit;
+function label(text,sub,stage=false){
+ const canvas=document.createElement('canvas');
+ canvas.width=512;canvas.height=160;
+ const c=canvas.getContext('2d');
+ c.textAlign='center';
+ if(stage){
+  c.beginPath();c.roundRect(16,16,480,112,22);
+  c.fillStyle='#243c34';c.fill();
+  c.strokeStyle='#c3ae81';c.lineWidth=5;c.stroke();
+  c.fillStyle='#fff4d8';c.font='bold 51px system-ui';c.fillText(String(text),256,67,430);
+  c.fillStyle='#d5dec7';c.font='600 28px system-ui';c.fillText(String(sub),256,105,430);
+ }else{
+  c.fillStyle='#fff9dc';c.strokeStyle='#425440';c.lineWidth=7;
+  c.font='bold 34px sans-serif';
+  c.strokeText(String(text).slice(0,24),256,54);c.fillText(String(text).slice(0,24),256,54);
+  c.font='bold 23px sans-serif';
+  c.strokeText(String(sub).slice(0,33),256,91);c.fillText(String(sub).slice(0,33),256,91);
  }
- curve.add(new THREE.LineCurve3(start, points.at(-1)));
- const middle = Math.floor(points.length/2);
- const startSight = points[middle-1].clone().lerp(points[middle], .5);
- let center = 0, nearest = Infinity;
- for (let i=0;i<=100;i++) {
-  const d=curve.getPointAt(i/100).distanceToSquared(startSight);
-  if(d<nearest){nearest=d;center=i/100}
- }
- const half = Math.min(.25, .75/curve.getLength(),center*.75,(1-center)*.75);
- const unions = [center-half,center+half];
- for(const [lo,hi,glass] of [[0,unions[0],false],[...unions,true],[unions[1],1,false]]){
-  const section = new THREE.Curve();
-  section.getPoint = t => curve.getPointAt(lo+(hi-lo)*t);
-  const jacket = new THREE.MeshStandardMaterial(glass ?
-   {color:0xc2ffff,transparent:true,opacity:.18,depthWrite:false} :
-   {color:0x297e82,metalness:.25,roughness:.34});
-  group.add(new THREE.Mesh(new THREE.TubeGeometry(section, Math.max(4,Math.ceil((hi-lo)*60)),.34,16,false),jacket));
- }
- const liquidColor=new THREE.Color(color); liquidColor.offsetHSL(0, .25, -.26);const uniforms={time:{value:0},color:{value:liquidColor},flowing:{value:active?1:0}};const liquid=new THREE.Mesh(new THREE.TubeGeometry(curve,48,.285,12,false),new THREE.ShaderMaterial({uniforms,vertexShader:'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'uniform float time; uniform vec3 color; uniform float flowing; varying vec2 vUv; void main(){float wave=sin(vUv.x*35.0-time*7.0)*0.5+0.5; float shine=pow(max(0.0,sin(vUv.y*6.283)),5.0); float bubbles=pow(max(0.0,sin(vUv.x*90.0-time*7.0)*sin(vUv.y*18.0)),8.0); vec3 c=color*(0.35+0.65*wave*flowing)+vec3(0.18)*shine+vec3(0.9)*bubbles*flowing; gl_FragColor=vec4(c,1.0);}'}));group.add(liquid);liquids.push(uniforms);for(const t of unions){const ring=new THREE.Mesh(new THREE.TorusGeometry(.36,.085,8,16),new THREE.MeshStandardMaterial({color:0xd19a60,metalness:.35,roughness:.45}));ring.position.copy(curve.getPointAt(t));ring.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),curve.getTangentAt(t).normalize());group.add(ring)}if(active)for(let n=0;n<5;n++){const bubble=new THREE.Mesh(new THREE.SphereGeometry(.24,12,10),new THREE.MeshBasicMaterial({color:0xf5ffd1}));group.add(bubble);bubbles.push({mesh:bubble,curve,offset:n/5})}}
+ const map=new THREE.CanvasTexture(canvas);
+ if(stage)map.colorSpace=THREE.SRGBColorSpace;
+ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,depthWrite:false}));
+ sprite.scale.set(stage?4.7:4,stage?1.47:1.25,1);
+ return sprite;
+}
 function makeMachine(job,x,z,index,stageIndex){
  const root=new THREE.Group();
  root.position.set(x,0,z);group.add(root);
  stations.set(job.id,root.position);
- const draw=instrument(job,root), move=station(job,root);
+ const variant=machineVariant(job);
+ visibleModels.add(variant);
+ const model=mountMachine(variant,job,root);
+ if(model)authoredJobs.add(job.id);
+ else if(!pendingModels.has(variant)){
+  pendingModels.add(variant);
+  loadMachineModel(variant).then(ready=>{
+   if(!ready || !visibleModels.has(variant))return;
+   const job=orderedJobs.find(job=>job.id===focused);
+   const launchingFallback=job?.status==='running' && !authoredJobs.has(job.id) && role(job)==='launch';
+   rebuild();
+   if(launchingFallback && authoredJobs.has(job.id))frameStation();
+  });
+ }
+ const draw=model?.draw || instrument(job,root), move=model?.move || station(job,root);
  const started=Date.parse(job.started), duration=job.estimateSeconds;
  function updateMachine(t,now){
   const elapsed=Number.isFinite(started)?Math.max(0,(now-started)/1000):null;
@@ -96,21 +108,24 @@ function makeMachine(job,x,z,index,stageIndex){
   const progress=timed?Math.min(.99,elapsed/duration):null;
   draw(timed?Math.ceil(duration-elapsed):null,job.status==='success'?1:job.status==='running'?progress:0);
   const phase=progress??(elapsed===null?.25:Math.min(.85,elapsed/60));
-  move(t+index*.7+stageIndex*.3,job.status==='running'?(data.appearance?.motion?phase:.35):Number(job.status==='success'));
+  const motion=data.appearance?.motion;
+  move(t+index*.7+stageIndex*.3,job.status==='running'?(motion?phase:.35):Number(job.status==='success'),motion);
  }
  updateMachine(0,Date.now());
  if(job.status==='running')machines.push(updateMachine);
  root.traverse(part=>{if(part.isMesh){part.userData.job=job;targets.push(part)}});
 }
-function coupling(x,z,terminal){
- const fitting=new THREE.Mesh(new THREE.BoxGeometry(.83,.82,.83),new THREE.MeshStandardMaterial({color:0xc38c50,roughness:.45}));
- fitting.position.set(x,1,z);group.add(fitting);
- if(terminal){
-  const tank=new THREE.Mesh(new THREE.CylinderGeometry(.63,.65,2.2,20),new THREE.MeshStandardMaterial({color:0xf1bd67}));
-  tank.position.set(x,.16,z);group.add(tank);
-  const lid=new THREE.Mesh(new THREE.CylinderGeometry(.7,.7,.15,20),new THREE.MeshStandardMaterial({color:0x355664}));
-  lid.position.set(x,1.335,z);group.add(lid);
- }
+const east=new THREE.Vector3(1,0,0), west=new THREE.Vector3(-1,0,0);
+const north=new THREE.Vector3(0,0,-1), south=new THREE.Vector3(0,0,1);
+const point=(x,z,y=1)=>new THREE.Vector3(x,y,z);
+
+function setPark(width,depth,sites,foundations,overview=false){
+ const key=JSON.stringify([width,depth,sites,foundations,overview]);
+ if(key===parkKey)return;
+ if(park){scene.remove(park);park.traverse(disposeScenePart)}
+ park=makePark(width,depth,sites,foundations,{overview});
+ scene.add(park);
+ parkKey=key;
 }
 const pageSize=9;
 let workspacePage=0;
@@ -127,24 +142,27 @@ function buildWorkspace(){
  document.querySelector('#next-page').disabled=workspacePage===pages-1;
  const across=islands?11:8, along=islands?9:5.8;
  const width=columns*across, depth=Math.max(1,rows)*along;
- if(!islands)harbour(group,width+4,depth+6);
+ const sites=[];
  visible.forEach((run,i)=>{
   const dock=new THREE.Group(),row=Math.floor(i/columns);
   const itemsInRow=Math.min(columns,visible.length-row*columns);
-  dock.position.set((i%columns-(itemsInRow-1)/2)*across,-.1,(row-(rows-1)/2)*along);
+  dock.position.set((i%columns-(itemsInRow-1)/2)*across,-.955,(row-(rows-1)/2)*along);
+  sites.push([dock.position.x,dock.position.z]);
   group.add(dock);
-  if(islands)repositoryIsland(run,dock,i);
+  if(islands)repositoryIsland(run,dock);
   else{
-   const pulse=pipelineDock(run,dock);
+   const pulse=pipelineDock(run,dock,data.appearance);
    if(run.status==='running')machines.push(pulse);
   }
   dock.traverse(mesh=>{
    if(!mesh.isMesh)return;
-   mesh.userData[islands?'repository':'pipeline']=run;mesh.castShadow=true;mesh.receiveShadow=true;targets.push(mesh);
+   mesh.userData[islands?'repository':'pipeline']=run;mesh.castShadow=!mesh.material.transparent;mesh.receiveShadow=!mesh.material.transparent;targets.push(mesh);
   });
  });
+ setPark(width+2,depth+2,sites,[],true);
  if(!runs.length)group.add(label(islands?'No repositories in view':'No pipelines in view',''));
  overviewDistance=Math.max(12,width/(.63*Math.max(.2,camera.aspect))+depth*.48,depth*1.35+6);
+ parkFog.near=Math.max(38,overviewDistance+7);parkFog.far=parkFog.near+103;
 }
 function changePage(delta){
  workspacePage+=delta;rebuild();frameStation();
@@ -152,16 +170,18 @@ function changePage(delta){
 document.querySelector('#prev-page').onclick=()=>changePage(-1);
 document.querySelector('#next-page').onclick=()=>changePage(1);
 function rebuild(){
- if(group){scene.remove(group);group.traverse(o=>{o.geometry?.dispose();if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.map?.dispose();m.dispose()})})}
- group=new THREE.Group();scene.add(group);targets=[];liquids=[];bubbles=[];machines=[];
+ redraw=true;
+ if(group){scene.remove(group);group.traverse(disposeScenePart)}
+ group=new THREE.Group();scene.add(group);targets=[];machines=[];
+ visibleModels.clear();authoredJobs.clear();
  tip.classList.add('hidden');
  const islands=Array.isArray(data.repositories), workspace=islands||Array.isArray(data.pipelines);
  document.querySelector('#workspace-back').classList.toggle('hidden',islands);
  document.querySelector('#workspace-back').textContent=workspace?'‹  Repositories':'‹  Pipelines';
  document.querySelector('#job-controls').classList.toggle('hidden',workspace);
  document.querySelector('#workspace-pages').classList.add('hidden');
- document.querySelector('.scene-help').textContent=(islands?'SELECT AN ISLAND   ·   ':workspace?'CLICK A PIPELINE   ·   ':'')+'DRAG TO ORBIT   ·   RIGHT-DRAG TO PAN   ·   SCROLL TO ZOOM';
- if(workspace){buildWorkspace();return}
+ document.querySelector('.scene-help').textContent=(islands?'SELECT A REPOSITORY   ·   ':workspace?'CLICK A PIPELINE   ·   ':'')+'DRAG TO ORBIT   ·   RIGHT-DRAG TO PAN   ·   SCROLL TO ZOOM';
+ if(workspace){buildWorkspace();return;}
  const jobs=data.jobs||[], stages=[];for(const j of jobs){let stage=stages.find(s=>s.name===j.stage);if(!stage){stage={name:j.stage,jobs:[]};stages.push(stage)}stage.jobs.push(j)}
  orderedJobs=stages.flatMap(stage=>stage.jobs);
  if(!orderedJobs.some(job=>job.id===focused))focused='';
@@ -178,7 +198,7 @@ function rebuild(){
   const zs=list.map((_,k)=>(k-(list.length-1)/2)*laneSpacing);
   return {stage,list,zs,halfWidth};
  });
- const gap=3;
+ const gap=4.9;
  const width=columns.reduce((sum,column)=>sum+2*column.halfWidth+gap,0)-gap;
  let edge=-width/2;
  for(const column of columns){
@@ -187,24 +207,80 @@ function rebuild(){
   edge=column.right+gap;
  }
  const depth=Math.max(0,...columns.map(({zs})=>zs.at(-1)-zs[0]));
- const back=-depth/2-3, flow=data.appearance?.flow||'#c7ff70';
- harbour(group,Math.max(14,width+8),depth+15);
+ const back=-depth/2-3, color=data.appearance?.flow, motion=data.appearance?.motion;
+ const runPipe=(points,active,inspection=true)=>addPipe(group,points,{color,active,motion,inspection});
+ const sites=[], foundations=[];
  columns.forEach(({stage,list,zs,left,right},i)=>{
   const cx=(left+right)/2;
-  const first=zs[0],last=zs.at(-1);
-  const title=label(stage.name,`${stage.jobs.length} job${stage.jobs.length===1?'':'s'}`);title.position.set(cx,5.3,back-.5);group.add(title);
-  const stagePad=new THREE.Mesh(new THREE.BoxGeometry(right-left+1,.35,last-first+5),new THREE.MeshStandardMaterial({color:i%2?0x405e56:0x4a6b60,roughness:1}));stagePad.position.set(cx,-1.13,0);group.add(stagePad);
-  // Two manifolds distribute liquid through the actual jobs, then collect it.
-  if(list.length>1){for(const x of [left,right])pipe([new THREE.Vector3(x,1,first),new THREE.Vector3(x,1,last)],flow,list.some(job=>job.status==='running'))}
-  list.forEach((job,k)=>{const z=zs[k], y=1, machineX=list.length===1?cx:cx+(k%2===0?2:-2);makeMachine(job,machineX,z,k,i);coupling(left,z,i===0&&k===0);coupling(right,z,i===columns.length-1&&k===0);pipe([new THREE.Vector3(left,y,z),new THREE.Vector3(machineX-1.05,y,z)],flow,job.status==='running');pipe([new THREE.Vector3(machineX+1.05,y,z),new THREE.Vector3(right,y,z)],flow,job.status==='running')});
-  // Raise and route the transfer pipe behind the machines, from this stage's
-  // output manifold to the next stage's input manifold.
-  if(i<columns.length-1){const nextLeft=columns[i+1].left, nextFirst=columns[i+1].zs[0], h=3.5+(i%2)*.7;
-   pipe([new THREE.Vector3(right,1,first),new THREE.Vector3(right,h,first),new THREE.Vector3(right,h,back),new THREE.Vector3(nextLeft,h,back),new THREE.Vector3(nextLeft,h,nextFirst),new THREE.Vector3(nextLeft,1,nextFirst)],flow,list.some(job=>job.status==='running'))}
+  const title=label(stage.name,`${stage.jobs.length} job${stage.jobs.length===1?'':'s'}`,true);title.position.set(cx,4.7,back-.6);group.add(title);
+  const running=list.some(job=>job.status==='running');
+  const taps=zs.includes(0)?zs:[...zs,0].sort((a,b)=>a-b);
+
+  // The center tap feeds each half of the inlet manifold and collects the
+  // outlet. Even lane counts have a tee between their two innermost jobs.
+  taps.forEach((z,k)=>{
+   const lane=zs.indexOf(z);
+   const branches=[...(k>0?[north]:[]),...(k<taps.length-1?[south]:[])];
+   const directions=(jobSide,transferSide)=>[
+    ...branches,...(lane>=0?[jobSide]:[]),...(z===0?[transferSide]:[]),
+   ];
+   junction(group,point(left,z),directions(east,west));
+   junction(group,point(right,z),directions(west,east));
+   foundations.push([left,z],[right,z]);
+   if(k===0)return;
+   const near=taps[k-1], negative=z<=0;
+   const active=list.some((job,lane)=>job.status==='running' && (negative?zs[lane]<=near:zs[lane]>=z));
+   const span=x=>[point(x,near+.48),point(x,z-.48)];
+   runPipe(negative?span(left).reverse():span(left),active);
+   runPipe(negative?span(right):span(right).reverse(),active);
+  });
+
+  list.forEach((job,k)=>{
+   const z=zs[k], machineX=list.length===1?cx:cx+(k%2===0?2:-2);
+   const active=job.status==='running';
+   sites.push([machineX,z]);
+   makeMachine(job,machineX,z,k,i);
+   runPipe([point(left+.48,z),point(machineX-1.05,z)],active);
+   runPipe([point(machineX+1.05,z),point(right-.48,z)],active);
+  });
+
+  if(i===0){
+   const source=left-1.72;
+   terminal(group,point(source,0),true);
+   runPipe([point(source+tankPort,0),point(left-.48,0)],running,false);
+  }
+  const next=columns[i+1];
+  if(!next){
+   const end=right+1.72;
+   terminal(group,point(end,0),false);
+   runPipe([point(right+.48,0),point(end-tankPort,0)],running,false);
+   return;
+  }
+
+  const nextRunning=next.list.some(job=>job.status==='running');
+  // The gauge illustrates stage handoff activity. It has no provider reading.
+  const waiting=stage.jobs.every(job=>job.status==='success') && next.stage.jobs.some(job=>job.status==='pending');
+  const level=nextRunning ? (running ? .55 : .32) : (running || waiting ? .83 : .13);
+  const carry=new THREE.Group();
+  carry.name='BufferTransfer';
+  group.add(carry);
+  const center=(right+next.left)/2;
+  bufferTank(carry,point(center,0),level,color);
+  for(const [name,start,end,active] of [
+   ['IncomingPipe',right+.48,center-tankPort,running],
+   ['OutgoingPipe',center+tankPort,next.left-.48,nextRunning],
+  ]){
+   const link=new THREE.Group();
+   link.name=name;
+   carry.add(link);
+   addPipe(link,[point(start,0),point(end,0)],{color,active,motion,inspection:'between-flanges',filled:active});
+  }
  });
+ setPark(Math.max(10,width),depth,sites,foundations);
  if(!jobs.length){const l=data.loading?label('Loading jobs…',''):label('No jobs available','Check access or try another run');l.position.y=2;group.add(l)}
+ instanceStaticParts(group);
  group.traverse(part=>{if(part.isMesh && !part.material.transparent){part.castShadow=true;part.receiveShadow=true}});
- overviewDistance=Math.max(25, width*.60+depth*.75+11, width/(1.45*Math.max(.2,camera.aspect))+depth*.6+10);camera.far=240;camera.updateProjectionMatrix();
+ overviewDistance=Math.max(25, width*.60+depth*.75+11, width/(1.45*Math.max(.2,camera.aspect))+depth*.6+10);parkFog.near=Math.max(38,overviewDistance+7);parkFog.far=parkFog.near+103;camera.far=260;camera.updateProjectionMatrix();
 }
 function update(d){
  const key=JSON.stringify([!!d.repositories,d.repositoryKey,d.pipeline?.accountId,d.pipeline?.project,d.pipeline?.id]), changed=key!==pipelineKey;
@@ -244,7 +320,7 @@ container.addEventListener('pointermove',e=>{
     theta-=dx*.006;
     phi=Math.max(.2,Math.min(1.48,phi+dy*.006));
    }
-   tip.classList.add('hidden');
+   redraw=true;tip.classList.add('hidden');
   }
   lastX=e.clientX;lastY=e.clientY;return;
  }
@@ -268,5 +344,19 @@ container.addEventListener('pointerup',e=>{
 });
 container.addEventListener('lostpointercapture',e=>{if(press?.pointerId===e.pointerId){press=null;drag=false}});
 container.addEventListener('pointerleave',()=>tip.classList.add('hidden'));
-container.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(10,Math.min(Math.max(100,overviewDistance),distance+e.deltaY*.015))},{passive:false});
-function animate(t){requestAnimationFrame(animate);cameraPosition();const time=data.appearance?.motion?t*.001*(Number(data.appearance.speed)||1):0;for(const u of liquids)u.time.value=time;for(const b of bubbles)b.mesh.position.copy(b.curve.getPointAt((b.offset+time*.12)%1));const now=Date.now();for(const move of machines)move(time,now);renderer.render(scene,camera)}animate(0);
+container.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(10,Math.min(Math.max(100,overviewDistance),distance+e.deltaY*.015));redraw=true},{passive:false});
+function animate(t){
+ requestAnimationFrame(animate);
+ const now=Date.now(), second=Math.floor(now/1000);
+ const motion=data.appearance?.motion;
+ const animating=motion && machines.length;
+ // Static scenes can keep their last frame, with running captions refreshed each second.
+ if(!redraw && !animating && !(machines.length && second!==lastClockSecond))return;
+ redraw=false;lastClockSecond=second;
+ cameraPosition();
+ const time=motion?t*.001*(Number(data.appearance.speed)||1):0;
+ advanceLiquid(time);
+ for(const move of machines)move(time,now);
+ renderer.render(scene,camera);
+}
+animate(0);
