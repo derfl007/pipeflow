@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/derfl007/pipeflow/compare/v1.1.0...v1.1.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* AppImage rendering and improve machine motion ([#3](https://github.com/derfl007/pipeflow/issues/3)) ([ed89ef7](https://github.com/derfl007/pipeflow/commit/ed89ef7cba7c2e30568876e1e08cf151f63a87a4))
+* restore AppImage rendering and improve machine motion ([1aefc8d](https://github.com/derfl007/pipeflow/commit/1aefc8d765f73f7b7087dfb0db5710bb67b7e1e4))
+
 ## [1.1.0](https://github.com/derfl007/pipeflow/compare/v1.0.0...v1.1.0) (2026-12-09)
 
 
