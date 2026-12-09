@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const machines = ['build', 'test', 'security', 'package', 'publish', 'deploy', 'generic'];
+const machines = ['build', 'test', 'security', 'package', 'publish', 'deploy', 'release', 'generic'];
 const files = new Map([
   ['/', ['index.html', 'text/html']],
   ['/lab.js', ['lab.js', 'text/javascript']],
@@ -60,6 +60,7 @@ try {
     const slice = asset.startsWith('slice');
     let captures = ['three-quarter', 'front', 'side', 'joint-detail'];
     if (asset === 'generic') captures.push('port-detail');
+    if (asset === 'release') captures = ['three-quarter', 'front', 'side'];
     if (asset === 'build') captures = buildViews;
     if (asset === 'baseline') captures = ['three-quarter', 'overview'];
     if (slice) captures = ['overview'];

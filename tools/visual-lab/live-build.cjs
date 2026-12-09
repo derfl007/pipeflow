@@ -18,7 +18,7 @@ const variants = [
   ['build', 'Build application', 'PIVOT_RAM', 'position', 'y'],
   ['test', 'Run unit tests', 'PIVOT_SAMPLE_TRAY', 'rotation', 'y'],
   ['security', 'Scan dependencies', 'PIVOT_SCAN', 'position', 'x'],
-  ['package', 'Bundle application', 'PIVOT_TAPE_ROLL', 'rotation', 'z'],
+  ['package', 'Bundle application', 'PIVOT_TAPE_ROLL', 'position', 'x'],
   ['publish', 'Upload release', 'PIVOT_DIVERTER', 'rotation', 'z'],
   ['deploy', 'Roll out to staging', 'PIVOT_DISPATCH_LIFT', 'position', 'y'],
   ['generic', 'Synchronize metadata with a deliberately long job name', 'PIVOT_FLOW_ROTOR', 'rotation', 'z'],
@@ -116,6 +116,94 @@ async function captureUi(page) {
   await page.locator('[data-view="settings"]').click();
   await page.screenshot({path:output + '-settings.png', fullPage:true, timeout:120000});
   await page.locator('[data-view="overview"]').click();
+}
+
+async function reviewRelease(page, dispatch) {
+  // Keep the dashboard's periodic demo refresh from replacing the synthetic run.
+  await page.route('**/api/pipelines', route => route.fulfill({status:503, json:{}}));
+  const packageJob = {id:'package', name:'Package application', stage:'package', status:'running'};
+  const release = {id:'release', name:'Release', stage:'release', status:'running'};
+  const fixture = status => [packageJob, {...release, status}];
+  const frame = async time => {
+    await page.evaluate(time => { window.fixtureFrame=time; }, time);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  const read = () => page.evaluate(() => {
+    const scene=window.measuredScene;
+    const rocket=scene.getObjectByName('RELEASE_ROCKET');
+    return {
+      reel: scene.getObjectByName('PIVOT_TAPE_ROLL').position.x,
+      prime: scene.getObjectByName('PIVOT_RELEASE_PRIME').position.y,
+      height: rocket.position.y,
+      visible: rocket.visible,
+    };
+  });
+  const capture = suffix => page.locator('#scene').screenshot({path:output + '-' + suffix + '.png'});
+  const focus = id => page.locator('#camera-view').selectOption(id);
+
+  await frame(0);
+  await dispatch(fixture('running'), false);
+  await page.waitForFunction(() => window.measuredScene?.getObjectByName('RELEASE_ROCKET') &&
+    window.measuredScene.getObjectByName('PIVOT_TAPE_ROLL')?.userData.stroke_m);
+  const rest=await read();
+  await focus('package');
+  await capture('package-rest');
+  await dispatch(fixture('running'), true);
+  await frame(1496);
+  assert(Math.abs((await read()).reel - rest.reel - .52) < .001);
+  await capture('package-travel');
+  await frame(2992);
+  assert(Math.abs((await read()).reel - rest.reel) < .001);
+  assert((await read()).prime > rest.prime+.2);
+  assert.equal((await read()).height, rest.height);
+
+  await focus('release');
+  await capture('release-preparing');
+  await dispatch(fixture('failed'), true);
+  await frame(3100);
+  assert.equal((await read()).height, rest.height);
+  assert.equal((await read()).prime, rest.prime);
+  assert.equal((await read()).visible, true);
+  await dispatch(fixture('running'), true);
+  await frame(3200);
+  await dispatch(fixture('success'), true);
+  await frame(4030);
+  const halfway=await read();
+  assert(halfway.visible && halfway.height > rest.height+.7);
+  await capture('release-liftoff');
+  await dispatch(fixture('success'), true);
+  await frame(4400);
+  assert((await read()).height > halfway.height);
+  await capture('release-ascent');
+  await frame(4900);
+  assert.equal((await read()).visible, false);
+  await capture('release-complete');
+  await dispatch(fixture('success'), true);
+  await frame(5000);
+  assert.equal((await read()).visible, false);
+
+  await dispatch(fixture('success'), true, 'historical-release');
+  await frame(5100);
+  assert.equal((await read()).visible, false);
+  await dispatch(fixture('running'), false, 'motion-off-release');
+  await frame(5200);
+  assert.equal((await read()).visible, true);
+  await dispatch(fixture('success'), false, 'motion-off-release');
+  await frame(5300);
+  assert.equal((await read()).visible, false);
+  await dispatch(fixture('success'), true, 'motion-off-release');
+  await frame(5400);
+  assert.equal((await read()).visible, false);
+  await dispatch(fixture('pending'), true, 'fast-release');
+  await frame(5500);
+  assert.equal((await read()).height, rest.height);
+  await dispatch(fixture('success'), true, 'fast-release');
+  await frame(6300);
+  assert((await read()).height > rest.height+.7);
+  await dispatch([{...release,name:'Publish release',status:'running'}], false);
+  await page.waitForFunction(() => window.measuredScene?.getObjectByName('PIVOT_DIVERTER') &&
+    !window.measuredScene.getObjectByName('RELEASE_ROCKET'));
+  console.log(mode, 'reel travel, release transitions, and publish routing passed');
 }
 
 async function reviewFinish(page, dispatch) {
@@ -336,11 +424,11 @@ async function run() {
         return original.call(this, text, ...rest);
       };
     });
-    const dispatch = (fixture, motion) => page.evaluate(({fixture, motion}) => {
+    const dispatch = (fixture, motion, runId='fixture') => page.evaluate(({fixture, motion, runId}) => {
       window.dispatchEvent(new CustomEvent('pipeline-scene-update', {detail:{
-        jobs: fixture, appearance:{motion,speed:1}, pipeline:{id:'fixture'},
+        jobs: fixture, appearance:{motion,speed:1}, pipeline:{id:runId},
       }}));
-    }, {fixture, motion});
+    }, {fixture, motion, runId});
     // Seed a synthetically populated pipeline; retain the production scene, controls and server.
     await dispatch(jobs, false);
     await page.locator('#camera-view').selectOption('build');
@@ -378,6 +466,7 @@ async function run() {
     assert((await display()).some(t => t.includes('Timing unknown')));
     if (['family','world','finish'].includes(process.argv[4])) await reviewFamily(page, dispatch);
     if (process.argv[4]==='finish') await reviewFinish(page, dispatch);
+    if (process.argv[4]==='release') await reviewRelease(page, dispatch);
     if (['buffers','buffer-baseline'].includes(process.argv[4])) {
       await reviewBuffers(page,dispatch,process.argv[4]==='buffers');
     }

@@ -18,6 +18,9 @@ const cameraView=document.querySelector('#camera-view'), prev=document.querySele
 const aim=new THREE.Vector3(0,2,0), stations=new Map();
 let focused='', overviewDistance=30, pipelineKey='', orderedJobs=[];
 const pendingModels=new Set(), visibleModels=new Set(), authoredJobs=new Set();
+const releaseStatuses=new Map(), activeLaunches=new Map(), launchMachines=new Map();
+const launchDuration=1.65;
+let launchClock=0,lastFrameTime=0;
 function cameraPosition(){
  camera.position.set(distance*Math.sin(phi)*Math.sin(theta),distance*Math.cos(phi),distance*Math.sin(phi)*Math.cos(theta)).add(aim);
  camera.lookAt(aim);
@@ -26,9 +29,10 @@ function frameStation(){
  redraw=true;
  if(focused && stations.has(focused)){
   const job=orderedJobs.find(job=>job.id===focused);
+  const release=machineVariant(job)==='release';
   const launching=job.status==='running' && !authoredJobs.has(job.id) && role(job)==='launch';
-  aim.copy(stations.get(focused)).y=launching?2.8:1.55;
-  theta=.24;phi=1.03;distance=launching?11:7.8;
+  aim.copy(stations.get(focused)).y=release?2.10:launching?2.8:1.55;
+  theta=.24;phi=release ? .93 : 1.03;distance=release?8.7:launching?11:7.8;
  }else{
   const overview=data.pipelines || data.repositories;
   aim.set(0,overview?0:2,0);distance=overviewDistance;theta=overview ? .14 : .5;phi=overview ? .85 : 1.02;
@@ -95,12 +99,13 @@ function makeMachine(job,x,z,index,stageIndex){
   loadMachineModel(variant).then(ready=>{
    if(!ready || !visibleModels.has(variant))return;
    const job=orderedJobs.find(job=>job.id===focused);
-   const launchingFallback=job?.status==='running' && !authoredJobs.has(job.id) && role(job)==='launch';
+   const launchingFallback=job?.status==='running' && machineVariant(job)!=='release' &&
+    !authoredJobs.has(job.id) && role(job)==='launch';
    rebuild();
    if(launchingFallback && authoredJobs.has(job.id))frameStation();
   });
  }
- const draw=model?.draw || instrument(job,root), move=model?.move || station(job,root);
+ const draw=model?.draw || instrument(job,root), move=model?.move || station(job,root,variant);
  const started=Date.parse(job.started), duration=job.estimateSeconds;
  function updateMachine(t,now){
   const elapsed=Number.isFinite(started)?Math.max(0,(now-started)/1000):null;
@@ -109,10 +114,13 @@ function makeMachine(job,x,z,index,stageIndex){
   draw(timed?Math.ceil(duration-elapsed):null,job.status==='success'?1:job.status==='running'?progress:0);
   const phase=progress??(elapsed===null?.25:Math.min(.85,elapsed/60));
   const motion=data.appearance?.motion;
-  move(t+index*.7+stageIndex*.3,job.status==='running'?(motion?phase:.35):Number(job.status==='success'),motion);
+  const launch=activeLaunches.get(job.id);
+  const launchProgress=launch===undefined?undefined:(launchClock-launch)/launchDuration;
+  move(t+index*.7+stageIndex*.3,job.status==='running'?(motion?phase:.35):Number(job.status==='success'),motion,launchProgress);
  }
  updateMachine(0,Date.now());
  if(job.status==='running')machines.push(updateMachine);
+ if(activeLaunches.has(job.id))launchMachines.set(job.id,updateMachine);
  root.traverse(part=>{if(part.isMesh){part.userData.job=job;targets.push(part)}});
 }
 const east=new THREE.Vector3(1,0,0), west=new THREE.Vector3(-1,0,0);
@@ -173,6 +181,7 @@ function rebuild(){
  redraw=true;
  if(group){scene.remove(group);group.traverse(disposeScenePart)}
  group=new THREE.Group();scene.add(group);targets=[];machines=[];
+ launchMachines.clear();
  visibleModels.clear();authoredJobs.clear();
  tip.classList.add('hidden');
  const islands=Array.isArray(data.repositories), workspace=islands||Array.isArray(data.pipelines);
@@ -282,10 +291,25 @@ function rebuild(){
  group.traverse(part=>{if(part.isMesh && !part.material.transparent){part.castShadow=true;part.receiveShadow=true}});
  overviewDistance=Math.max(25, width*.60+depth*.75+11, width/(1.45*Math.max(.2,camera.aspect))+depth*.6+10);parkFog.near=Math.max(38,overviewDistance+7);parkFog.far=parkFog.near+103;camera.far=260;camera.updateProjectionMatrix();
 }
+function observeReleases(d,changed){
+ if(changed){
+  releaseStatuses.clear();
+  activeLaunches.clear();
+ }
+ if(!d.appearance?.motion)activeLaunches.clear();
+ for(const job of d.jobs||[]){
+  if(machineVariant(job)!=='release')continue;
+  const previous=releaseStatuses.get(job.id);
+  if(job.status!=='success')activeLaunches.delete(job.id);
+  else if(d.appearance?.motion && (previous==='pending' || previous==='running'))activeLaunches.set(job.id,launchClock);
+  releaseStatuses.set(job.id,job.status);
+ }
+}
 function update(d){
  const key=JSON.stringify([!!d.repositories,d.repositoryKey,d.pipeline?.accountId,d.pipeline?.project,d.pipeline?.id]), changed=key!==pipelineKey;
  const previous=focused,oldPosition=stations.get(focused), oldDistance=overviewDistance;
  if(changed){focused='';workspacePage=0}
+ observeReleases(d,changed);
  data=d;pipelineKey=key;rebuild();
  if(changed || (!focused && overviewDistance!==oldDistance) || previous!==focused || (focused && !oldPosition?.equals(stations.get(focused))))frameStation();
 }window.addEventListener('pipeline-scene-update',e=>update(e.detail));if(window.pipelineSceneData)update(window.pipelineSceneData);
@@ -293,7 +317,12 @@ function pick(e){
  const bounds=container.getBoundingClientRect();
  const pointer=new THREE.Vector2((e.clientX-bounds.left)/bounds.width*2-1,1-(e.clientY-bounds.top)/bounds.height*2);
  const ray=new THREE.Raycaster();ray.setFromCamera(pointer,camera);
- return ray.intersectObjects(targets,false)[0]?.object.userData;
+ for(const {object} of ray.intersectObjects(targets,false)){
+  // Instanced parts keep invisible meshes as hit targets. Hidden assemblies do not.
+  let parent=object.parent;
+  while(parent?.visible)parent=parent.parent;
+  if(!parent)return object.userData;
+ }
 }
 const panAxis=new THREE.Vector3();
 function panCamera(dx,dy){
@@ -349,14 +378,26 @@ function animate(t){
  requestAnimationFrame(animate);
  const now=Date.now(), second=Math.floor(now/1000);
  const motion=data.appearance?.motion;
- const animating=motion && machines.length;
+ const speed=Number(data.appearance?.speed)||1;
+ launchClock+=Math.max(0,t-lastFrameTime)*.001*speed;
+ lastFrameTime=t;
+ for(const [id,start] of activeLaunches){
+  if(launchClock-start<launchDuration)continue;
+  activeLaunches.delete(id);
+  redraw=true;
+ }
+ const animating=motion && (machines.length || activeLaunches.size);
  // Static scenes can keep their last frame, with running captions refreshed each second.
  if(!redraw && !animating && !(machines.length && second!==lastClockSecond))return;
  redraw=false;lastClockSecond=second;
  cameraPosition();
- const time=motion?t*.001*(Number(data.appearance.speed)||1):0;
+ const time=motion?t*.001*speed:0;
  advanceLiquid(time);
  for(const move of machines)move(time,now);
+ for(const [id,move] of launchMachines){
+  move(time,now);
+  if(!activeLaunches.has(id))launchMachines.delete(id);
+ }
  renderer.render(scene,camera);
 }
 animate(0);
