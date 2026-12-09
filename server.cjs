@@ -158,7 +158,7 @@ function start(port=process.env.PORT||3000,cb){return http.createServer(async(re
  }
  if(req.method==='GET'){
   const vendor=vendorModules.get(u.pathname);
-  const asset=/^\/assets\/machines\/(build|test|security|package|publish|deploy|generic)\.glb$/.exec(u.pathname)?.[1];
+  const asset=/^\/assets\/machines\/(build|test|security|package|publish|deploy|release|generic)\.glb$/.exec(u.pathname)?.[1];
   const parkKit=u.pathname==='/assets/park/park-kit.glb';
   if(vendor || asset || parkKit){
    const target=asset ? path.join(root,'assets','machines',asset,asset+'.glb') :

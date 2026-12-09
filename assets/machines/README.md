@@ -7,9 +7,10 @@ These editable Blender studies and GLB exports share a scale, fittings, and disp
 | Build | Guided assembly press with a separately mounted instrument head | [Blender](build/build.blend) · [GLB](build/build.glb) · [Notes](build/README.md) |
 | Test | Sample carousel under a fixed optical probe | [Blender](test/test.blend) · [GLB](test/test.glb) · [Notes](test/README.md) |
 | Security | Optical carriage over a roller-fed inspection tunnel | [Blender](security/security.blend) · [GLB](security/security.glb) · [Notes](security/README.md) |
-| Package | Roller-fed carton sealer with a roof-mounted tape reel | [Blender](package/package.blend) · [GLB](package/package.glb) · [Notes](package/README.md) |
+| Package | Roller-fed carton sealer with a sliding tape reel carriage | [Blender](package/package.blend) · [GLB](package/package.glb) · [Notes](package/README.md) |
 | Publish | Stepped distribution magazines with a diverter wheel | [Blender](publish/publish.blend) · [GLB](publish/publish.glb) · [Notes](publish/README.md) |
 | Deploy | Pneumatic dispatch tower with a captive lifting cassette | [Blender](deploy/deploy.blend) · [GLB](deploy/deploy.glb) · [Notes](deploy/README.md) |
+| Release | Open rocket berth with a priming mast | [Blender](release/release.blend) · [GLB](release/release.glb) · [Notes](release/README.md) |
 | Generic | Low utility pump with a guarded flywheel | [Blender](generic/generic.blend) · [GLB](generic/generic.glb) · [Notes](generic/README.md) |
 
 ## Joint close-ups
@@ -38,7 +39,7 @@ flatpak run --command=blender org.blender.Blender --background --python-exit-cod
 From the repository root, run the fixed-camera Three.js lab with an existing Playwright and Chromium installation. Set `PLAYWRIGHT_MODULE` to an installed Playwright module path if it isn't on this project's Node resolution path. The destination argument is optional and defaults to `references/visual-development/machine-studies`.
 
 ```sh
-node tools/visual-lab/capture.mjs test,security,package,publish,deploy,generic
+node tools/visual-lab/capture.mjs test,security,package,publish,deploy,release,generic
 node tools/visual-lab/capture.mjs slice-baseline,slice
 ```
 

@@ -55,9 +55,14 @@ export function instrument(job, root, opening) {
  };
 }
 
-export function station(job,root){
+export function moveReleaseRocket(rocket,rest,travel,status,launchProgress){
+ rocket.visible=status!=='success' || launchProgress!==undefined;
+ rocket.position.y=rest+travel*Math.pow(launchProgress??0,2);
+}
+
+export function station(job,root,variant){
  const {box,cyl,ball}=kit(root);
- const type=role(job);
+ const type=variant==='release'?'launch':role(job);
  const paint={launch:0x47829c,lab:0x55aaa0,forge:0xe49343,pump:0x9775ad}[type];
  // Both pipe faces terminate on the common sealed service cabinet.
  box(2.6,.18,2.1,navy,0,-.865,0);
@@ -80,6 +85,10 @@ export function station(job,root){
    const a=i*Math.PI*2/3;
    const fin=r.cyl(.04,.18,.51,red,.35*Math.sin(a),.40,.35*Math.cos(a),3);
    fin.rotation.y=a;
+  }
+  if(variant==='release'){
+   const rest=moving.position.y;
+   return (_time,_progress,_motion,launchProgress)=>moveReleaseRocket(moving,rest,3.15,job.status,launchProgress);
   }
   const fire=r.cyl(.16,.01,1,0xffac37,0,0,0);
   moving.visible=!done;

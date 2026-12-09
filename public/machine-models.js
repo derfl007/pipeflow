@@ -1,7 +1,7 @@
 import {InstancedMesh,Mesh,Vector3,MathUtils,Matrix4} from '/vendor/three.module.js';
 import {mergeGeometries} from '/vendor/utils/BufferGeometryUtils.js';
 import {machineMotion} from './machine-catalog.js';
-import {instrument,stateInk} from './workshop.js';
+import {instrument,moveReleaseRocket,stateInk} from './workshop.js';
 
 const padHeight=-.955;
 const templates=new Map(), requests=new Map();
@@ -16,22 +16,22 @@ function hasStandardPorts(root){
  });
 }
 
-function staticParts(root,pivot,lamp){
+function staticParts(root,lamp,moving){
  const parts=[];
  root.traverse(part=>{
   if(!part.isMesh || part===lamp || part.children.length || Array.isArray(part.material) || part.material.transparent)return;
-  for(let parent=part.parent;parent;parent=parent.parent)if(parent===pivot)return;
+  for(let parent=part.parent;parent;parent=parent.parent)if(moving.includes(parent))return;
   parts.push(part);
  });
  return parts;
 }
 
-export function mergeStaticParts(root,pivot,lamp){
+export function mergeStaticParts(root,lamp,moving=[]){
  const byMaterial=new Map();
  root.updateWorldMatrix(true,true);
  const toRoot=root.matrixWorld.clone().invert();
  const transform=new Matrix4();
- for(const part of staticParts(root,pivot,lamp)){
+ for(const part of staticParts(root,lamp,moving)){
   if(!byMaterial.has(part.material))byMaterial.set(part.material,[]);
   byMaterial.get(part.material).push(part);
  }
@@ -83,12 +83,16 @@ export function loadMachineModel(variant){
     const size=root?.userData.display_opening_m;
     const [pivotName,,,rangeKey]=machineMotion[variant];
     const pivot=root?.getObjectByName(pivotName), range=pivot?.userData[rangeKey];
+    const rocket=root?.getObjectByName('RELEASE_ROCKET');
+    const launchTravel=rocket?.userData.launch_travel_m;
     if(root?.userData.contract!=='machine-v1-proposal' || !hasStandardPorts(root) ||
        !display || !lamp?.isMesh || lamp.material?.name!=='MAT_STATUS_LENS' ||
        !Array.isArray(size) || size.length!==2 || !size.every(n=>Number.isFinite(n) && n>0) ||
-       !Number.isFinite(range) || range<=0)throw new Error('Invalid machine contract');
-    if(variant!=='build')mergeStaticParts(root,pivot,lamp);
-    for(const part of staticParts(root,pivot,lamp))part.userData.staticMachinePart=true;
+       !Number.isFinite(range) || range<=0 ||
+       (variant==='release' && (!Number.isFinite(launchTravel) || launchTravel<=0)))throw new Error('Invalid machine contract');
+    const moving=rocket?[pivot,rocket]:[pivot];
+    if(variant!=='build')mergeStaticParts(root,lamp,moving);
+    for(const part of staticParts(root,lamp,moving))part.userData.staticMachinePart=true;
     root.traverse(part=>{
      if(!part.isMesh)return;
      sharedResources.add(part.geometry);
@@ -122,12 +126,15 @@ export function mountMachine(variant,job,parent){
  const range=pivot.userData[rangeKey], rest=pivot[property][axis];
  const travel=direction*(property==='rotation'?MathUtils.degToRad(range):range);
  const continuous=property==='rotation' && range===360;
+ const rocket=model.getObjectByName('RELEASE_ROCKET');
+ const rocketRest=rocket?.position.y;
  parent.add(model);
  return {
   draw,
-  move(time,_progress,motion){
+  move(time,_progress,motion,launchProgress){
    const phase=continuous ? (time*speed)%(2*Math.PI)/(2*Math.PI) : (1-Math.cos(time*speed))/2;
    pivot[property][axis]=job.status==='running' && motion ? rest+travel*phase : rest;
+   if(rocket)moveReleaseRocket(rocket,rocketRest,rocket.userData.launch_travel_m,job.status,launchProgress);
   },
  };
 }

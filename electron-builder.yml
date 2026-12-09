@@ -7,6 +7,13 @@ files:
   - server.cjs
   - public/**/*
   - assets/**/*.glb
+  # Electron Builder prunes dependency examples, including Three.js runtime add-ons.
+  - from: node_modules/three/examples/jsm
+    to: node_modules/three/examples/jsm
+    filter:
+      - loaders/GLTFLoader.js
+      - utils/BufferGeometryUtils.js
+      - utils/SkeletonUtils.js
 
 linux:
   target: AppImage

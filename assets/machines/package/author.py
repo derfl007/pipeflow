@@ -70,22 +70,28 @@ study.cylinder('CARTON_PRESSURE_WHEEL', 0.095, 0.179, (-0.09, -0.26, 1.906),
 study.cylinder('PRESSURE_WHEEL_HUB', 0.040, 0.204, (-0.09, -0.26, 1.906),
                study.brass, axis='Y', segments=16, bevel=0.007)
 
-# The tape roll rests in a freestanding bracket bolted to the hood.
-study.box('TAPE_ROLL_SADDLE', (0.65, 0.067, 0.56), (-0.33, 0.08, 2.925),
-          study.teal, 0.022)
+# Two rails guide the complete reel carriage across the hood.
 for name, y in [('FRONT', -0.168), ('REAR', 0.328)]:
-    study.box(f'TAPE_ROLL_{name}_BEARING', (0.29, 0.35, 0.082), (-0.33, y, 3.127),
-              study.teal, 0.035)
+    study.box(f'REEL_{name}_RAIL', (1.22, 0.09, 0.116), (-0.30, y, 2.938),
+              study.dark, 0.015)
+    for side, x in [('L', -0.875), ('R', 0.275)]:
+        study.box(f'REEL_{name}_{side}_STOP', (0.083, 0.13, 0.152), (x, y, 2.963),
+                  study.brass, 0.014)
+
+spool = study.empty('PIVOT_TAPE_ROLL', (-0.56, 0.07, 3.287), study.root)
+spool['travel_axis'] = '+X in Blender and Three.js'
+spool['stroke_m'] = 0.52
+study.box('TAPE_ROLL_CARRIAGE', (0.46, 0.060, 0.59), (0, 0.01, -0.279),
+          study.teal, 0.018, spool)
+for name, y in [('FRONT', -0.168), ('REAR', 0.328)]:
+    study.box(f'TAPE_ROLL_{name}_BEARING', (0.29, 0.31, 0.082), (0, y - 0.07, -0.11),
+              study.teal, 0.035, spool)
     for side, sign in [('L', -1), ('R', 1)]:
         study.cylinder(f'TAPE_ROLL_{name}_{side}_FASTENER', 0.027, 0.019,
-                       (-0.33 + sign * 0.22, y, 2.965), study.brass,
-                       segments=14, bevel=0.004)
-tape_axle = (-0.33, 0.07, 3.235)
-study.cylinder('TAPE_ROLL_AXLE', 0.054, 0.66, tape_axle,
-               study.steel, axis='Y', segments=16, bevel=0.009)
-spool = study.empty('PIVOT_TAPE_ROLL', tape_axle, study.root)
-spool['travel_axis'] = '-Y in Blender, +Z in Three.js'
-spool['travel_angle_degrees'] = 360.0
+                       (sign * 0.18, y - 0.07, -0.241), study.brass,
+                       segments=14, parent=spool, bevel=0.004)
+study.cylinder('TAPE_ROLL_AXLE', 0.054, 0.66, (0, 0, 0),
+               study.steel, axis='Y', segments=16, parent=spool, bevel=0.009)
 study.ring('KRAFT_TAPE_REEL', [(0.235, -0.163), (0.257, -0.142), (0.257, 0.142),
                                (0.235, 0.163), (0.104, 0.163), (0.104, -0.163)],
            (0, 0, 0), tape, axis='Y', segments=32, parent=spool)

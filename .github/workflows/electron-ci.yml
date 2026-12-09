@@ -46,6 +46,16 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run package -- ${{ matrix.args }}
+      - name: Check packaged Three.js add-ons
+        if: matrix.platform == 'linux'
+        run: |
+          node_modules/.bin/asar list dist/linux-unpacked/resources/app.asar > "$RUNNER_TEMP/pipeflow-asar-files"
+          for addon in loaders/GLTFLoader.js utils/BufferGeometryUtils.js utils/SkeletonUtils.js; do
+            if ! grep -Fxq "/node_modules/three/examples/jsm/$addon" "$RUNNER_TEMP/pipeflow-asar-files"; then
+              echo "Missing Three.js add-on in the AppImage package: $addon" >&2
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: pipeflow-${{ matrix.platform }}

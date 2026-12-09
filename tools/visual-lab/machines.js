@@ -139,5 +139,24 @@ function validateMachine(asset) {
       'Expected the die to meet the workpiece at full stroke');
     ram.position.y += stroke;
   }
+
+  const reel = machine.getObjectByName('PIVOT_TAPE_ROLL');
+  if (reel) {
+    const stroke = reel.userData.stroke_m;
+    check(Number.isFinite(stroke) && stroke > 0, 'Expected a positive reel travel');
+    reel.position.x += stroke;
+    asset.updateMatrixWorld(true);
+    check(bounds.containsBox(new THREE.Box3().setFromObject(reel, true)), 'Reel travel exceeds the station envelope');
+    reel.position.x -= stroke;
+  }
+  const rocket = machine.getObjectByName('RELEASE_ROCKET');
+  if (rocket) {
+    const travel = rocket.userData.launch_travel_m;
+    check(Number.isFinite(travel) && travel > 0, 'Expected a positive rocket travel');
+    rocket.position.y += travel;
+    asset.updateMatrixWorld(true);
+    check(new THREE.Box3().setFromObject(rocket, true).max.y <= 7.60, 'Rocket travel exceeds the moving envelope');
+    rocket.position.y -= travel;
+  }
   return { min: bounds.min.toArray(), max: bounds.max.toArray(), display: size, stroke: ram?.userData.stroke_m };
 }
